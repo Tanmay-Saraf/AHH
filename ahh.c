@@ -1,6 +1,8 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include<stdbool.h>
+#include <stdbool.h>
+#include <string.h>
+#include <assert.h>
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 #include <SDL3/SDL.h>
@@ -94,6 +96,7 @@ static unsigned char* read_file(const char *filePath){
 }
 
 void renderText(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , char *text ,  float x , float y ){
+    if(cursor_idx > buffer_size)cursor_idx = buffer_size;
     for(size_t i = 0 ; i < buffer_size ; i++){
         if(i == cursor_idx){
             cursor_x = x;
@@ -101,7 +104,7 @@ void renderText(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbtt_bakedc
         }
         unsigned char c = (unsigned char)text[i];
         assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
-
+        
         stbtt_aligned_quad q;
         stbtt_GetBakedQuad(cdata , spritesheet_W , spritesheet_H , c - ASCII_LOW_LIMIT , &x , &y , &q , 1);
         SDL_FRect src = {
@@ -110,7 +113,6 @@ void renderText(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbtt_bakedc
             .w = (q.s1 - q.s0) * spritesheet_W,
             .h = (q.t1 - q.t0) * spritesheet_H,
         };
-        
         SDL_FRect dst = {
             .x = q.x0,
             .y = q.y0,
@@ -187,6 +189,18 @@ static SDL_Texture * load_texture(unsigned char *bitmap , SDL_Renderer *renderer
     return spritesheet;
 }
 
+void insertText(size_t text_size , const char *text){
+    const size_t free_space = BUFFER_CAP - 1 - buffer_size;
+    if(text_size > free_space){
+        text_size = free_space;
+    }
+    memmove(buffer + cursor_idx + text_size , buffer + cursor_idx , buffer_size - cursor_idx);
+    memcpy(buffer + cursor_idx, text , text_size);
+    buffer_size += text_size;
+    cursor_idx += text_size;
+    *(buffer + buffer_size) = '\0';
+}
+
 int main()
 {
     scc(SDL_Init(SDL_INIT_VIDEO));
@@ -213,25 +227,36 @@ int main()
                 case SDL_EVENT_KEY_DOWN:{
                     switch(event.key.key){
                         case SDLK_LEFT:{
-                            printf("%zu\n" , cursor_idx);
                             if(cursor_idx > 0)cursor_idx--;
                         }break;
                         case SDLK_RIGHT:{
-                            cursor_idx++;
+                            if(cursor_idx < buffer_size)cursor_idx++;
+                        }break;
+                        case SDLK_BACKSPACE:{
+                            if(cursor_idx > 0){
+                                memmove(buffer + cursor_idx - 1 , buffer + cursor_idx , buffer_size - cursor_idx);
+                                cursor_idx--;
+                                buffer_size--;
+                                *(buffer + buffer_size) = '\0';
+                            }
+                        }break;
+                        case SDLK_DELETE:{
+                            if(cursor_idx < buffer_size){
+                                memmove(buffer + cursor_idx , buffer + cursor_idx + 1 , buffer_size - cursor_idx - 1);
+                                buffer_size--;
+                                *(buffer + buffer_size) = '\0';
+                            }
+                        }break;
+                        case SDLK_TAB:{
+                            size_t tabSize = 4;
+                            const char tab[5] = "    ";
+                            insertText(tabSize , tab);
                         }
                     }
                 }break;
                 case SDL_EVENT_TEXT_INPUT:{
                     size_t text_size = strlen(event.text.text);
-                    const size_t free_space = BUFFER_CAP - 1 - buffer_size;
-                    if(text_size > free_space){
-                        text_size = free_space;
-                    }
-                    memmove(buffer + cursor_idx + text_size , buffer + cursor_idx , buffer_size - cursor_idx);
-                    memcpy(buffer + cursor_idx, event.text.text , text_size);
-                    buffer_size += text_size;
-                    cursor_idx += text_size;
-                    *(buffer + buffer_size) = '\0';
+                    insertText(text_size , event.text.text);
                 }break;
             }
         }
