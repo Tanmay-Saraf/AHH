@@ -15,6 +15,11 @@
 
 #define FONT_size 32
 
+#define start_x 30.0f
+#define start_y 50.0f
+
+#define BUFFER_CAP 1024
+
 #define todo \
 do\
 {\
@@ -37,7 +42,14 @@ void *scp(void *res){
     return res;
 }
 
-unsigned char* read_file(const char *filePath){
+static char buffer[BUFFER_CAP];
+static size_t buffer_size = 0;
+
+static float cursor_x = start_x;
+static float cursor_y = start_y;
+static size_t cursor_idx = 0;
+
+static unsigned char* read_file(const char *filePath){
     FILE *f = fopen(filePath , "rb");
     if(!f){
         fprintf(stderr , "FONT FILE READ ERROR\n");
@@ -82,35 +94,49 @@ unsigned char* read_file(const char *filePath){
 }
 
 void renderText(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , char *text ,  float x , float y ){
-    for(const char *c = text ; *c ; c++){
-        assert(*c >= ASCII_LOW_LIMIT && *c <= ASCII_HIGH_LIMIT);
+    for(size_t i = 0 ; i < buffer_size ; i++){
+        if(i == cursor_idx){
+            cursor_x = x;
+            cursor_y = y;
+        }
+        unsigned char c = (unsigned char)text[i];
+        assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
+
         stbtt_aligned_quad q;
-        stbtt_GetBakedQuad(cdata , spritesheet_W , spritesheet_H , *c - ASCII_LOW_LIMIT , &x , &y , &q , 1);
+        stbtt_GetBakedQuad(cdata , spritesheet_W , spritesheet_H , c - ASCII_LOW_LIMIT , &x , &y , &q , 1);
         SDL_FRect src = {
             .x = q.s0 * spritesheet_W,
             .y = q.t0 * spritesheet_H,
             .w = (q.s1 - q.s0) * spritesheet_W,
             .h = (q.t1 - q.t0) * spritesheet_H,
         };
-
+        
         SDL_FRect dst = {
             .x = q.x0,
             .y = q.y0,
             .w = (q.x1 - q.x0),
             .h = (q.y1 - q.y0),
         };
-
         SDL_RenderTexture(renderer , spritesheet , &src , &dst);
+    }
+    if(cursor_idx == buffer_size){
+        cursor_x = x;
+        cursor_y = y;
     }
 }
 
-int main()
-{
-    scc(SDL_Init(SDL_INIT_VIDEO));
+void renderCursor(SDL_Renderer *renderer){
+    scc(SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255)); 
+    const SDL_FRect coords = {
+        .x = cursor_x,
+        .y = cursor_y  - (FONT_size * 0.78f),
+        .w = 2.0f,
+        .h = (float)FONT_size,
+    };
+    scc(SDL_RenderFillRect(renderer , &coords));
+}
 
-    SDL_Window *window = scp(SDL_CreateWindow("AHH - TEXT EDITOR", 600, 400, SDL_WINDOW_RESIZABLE));
-    SDL_Renderer *renderer = scp(SDL_CreateRenderer(window, NULL));
-
+static unsigned char * load_font(stbtt_bakedchar *cdata){
     unsigned char *font_data = read_file(FONT_filepath);
     if(!font_data){
         fprintf(stderr , "FONT FILE READ ERROR\n");
@@ -132,7 +158,6 @@ int main()
         exit(1);
     }
 
-    stbtt_bakedchar cdata[ASCII_HIGH_LIMIT-ASCII_LOW_LIMIT];
     int baked = stbtt_BakeFontBitmap(font_data, offset, FONT_size, bitmap, spritesheet_W, spritesheet_H, ASCII_LOW_LIMIT, ASCII_HIGH_LIMIT-ASCII_LOW_LIMIT, cdata);
     free(font_data);
 
@@ -142,6 +167,11 @@ int main()
         exit(1);
     }
 
+    return bitmap;
+}
+
+
+static SDL_Texture * load_texture(unsigned char *bitmap , SDL_Renderer *renderer){
     SDL_Surface *surface = scp(SDL_CreateSurface(spritesheet_W, spritesheet_H , SDL_PIXELFORMAT_RGBA32));
     
     Uint32 *pixels = (Uint32 *)surface->pixels;
@@ -154,25 +184,68 @@ int main()
     SDL_Texture *spritesheet = scp(SDL_CreateTextureFromSurface(renderer , surface));
     
     SDL_DestroySurface(surface);
+    return spritesheet;
+}
+
+int main()
+{
+    scc(SDL_Init(SDL_INIT_VIDEO));
+
+    SDL_Window *window = scp(SDL_CreateWindow("AHH - TEXT EDITOR", 600, 400, SDL_WINDOW_RESIZABLE));
+    SDL_Renderer *renderer = scp(SDL_CreateRenderer(window, NULL));
+
+    stbtt_bakedchar cdata[ASCII_HIGH_LIMIT-ASCII_LOW_LIMIT];
+
+    unsigned char *bitmap = load_font(cdata);
+
+    SDL_Texture *spritesheet = load_texture(bitmap , renderer);
+
+    scc(SDL_StartTextInput(window));
     
     bool running = true;
     SDL_Event event;
     while(running){
         while(SDL_PollEvent(&event)){
-            if(event.type == SDL_EVENT_QUIT){
-                running = false;
+            switch(event.type){
+                case SDL_EVENT_QUIT:{
+                    running = false;
+                }break;
+                case SDL_EVENT_KEY_DOWN:{
+                    switch(event.key.key){
+                        case SDLK_LEFT:{
+                            printf("%zu\n" , cursor_idx);
+                            if(cursor_idx > 0)cursor_idx--;
+                        }break;
+                        case SDLK_RIGHT:{
+                            cursor_idx++;
+                        }
+                    }
+                }break;
+                case SDL_EVENT_TEXT_INPUT:{
+                    size_t text_size = strlen(event.text.text);
+                    const size_t free_space = BUFFER_CAP - 1 - buffer_size;
+                    if(text_size > free_space){
+                        text_size = free_space;
+                    }
+                    memmove(buffer + cursor_idx + text_size , buffer + cursor_idx , buffer_size - cursor_idx);
+                    memcpy(buffer + cursor_idx, event.text.text , text_size);
+                    buffer_size += text_size;
+                    cursor_idx += text_size;
+                    *(buffer + buffer_size) = '\0';
+                }break;
             }
         }
 
         scc(SDL_SetRenderDrawColor(renderer , 20 , 20 , 20 , 255));
         scc(SDL_RenderClear(renderer));
-        renderText(renderer , spritesheet , cdata , "Hello World" , 50.0f , 100.0f);
-
+        renderText(renderer , spritesheet , cdata , buffer , start_x , start_y);
+        renderCursor(renderer);
         scc(SDL_RenderPresent(renderer));
     }
 
     SDL_DestroyTexture(spritesheet);
     SDL_DestroyRenderer(renderer);
+    SDL_StopTextInput(window);
     SDL_DestroyWindow(window);
     SDL_Quit();
 
