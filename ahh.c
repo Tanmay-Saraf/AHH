@@ -44,12 +44,27 @@ void *scp(void *res){
     return res;
 }
 
-static char buffer[BUFFER_CAP];
-static size_t buffer_size = 0;
+typedef struct{
+    size_t line_CAP;
+    char *text;
+    size_t size;
+}Line;
+
+
+typedef struct{
+    size_t capacity;
+    size_t size;
+    Line *lines;
+    size_t cursor_idx_x;
+    size_t cursor_idx_y;
+}Buffer;
+
+// static char buffer[BUFFER_CAP];
+// static size_t buffer_size = 0;
 
 static float cursor_x = start_x;
 static float cursor_y = start_y;
-static size_t cursor_idx = 0;
+// static size_t cursor_idx = 0;
 
 static unsigned char* read_file(const char *filePath){
     FILE *f = fopen(filePath , "rb");
@@ -95,14 +110,15 @@ static unsigned char* read_file(const char *filePath){
     return file_data;
 }
 
-void renderText(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , char *text ,  float x , float y ){
-    if(cursor_idx > buffer_size)cursor_idx = buffer_size;
-    for(size_t i = 0 ; i < buffer_size ; i++){
-        if(i == cursor_idx){
+void renderText(SDL_Renderer *renderer , Buffer *buffer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata ,  float x , float y ){
+    Line *line = &buffer->lines[buffer->cursor_idx_y];
+    if(buffer->cursor_idx_x  > line->size)buffer->cursor_idx_x = line->size;
+    for(size_t i = 0 ; i < line->size ; i++){
+        if(i == buffer->cursor_idx_x ){
             cursor_x = x;
             cursor_y = y;
         }
-        unsigned char c = (unsigned char)text[i];
+        unsigned char c = (unsigned char)line->text[i];
         assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
         
         stbtt_aligned_quad q;
@@ -121,7 +137,7 @@ void renderText(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbtt_bakedc
         };
         SDL_RenderTexture(renderer , spritesheet , &src , &dst);
     }
-    if(cursor_idx == buffer_size){
+    if(buffer->cursor_idx_x  == line->size){
         cursor_x = x;
         cursor_y = y;
     }
@@ -189,16 +205,36 @@ static SDL_Texture * load_texture(unsigned char *bitmap , SDL_Renderer *renderer
     return spritesheet;
 }
 
-void insertText(size_t text_size , const char *text){
-    const size_t free_space = BUFFER_CAP - 1 - buffer_size;
+void insertText(size_t text_size , const char *text , Buffer *buffer){
+    Line *line = &buffer->lines[buffer->cursor_idx_y];
+    const size_t free_space = line->line_CAP - 1 - line->size;
     if(text_size > free_space){
         text_size = free_space;
     }
-    memmove(buffer + cursor_idx + text_size , buffer + cursor_idx , buffer_size - cursor_idx);
-    memcpy(buffer + cursor_idx, text , text_size);
-    buffer_size += text_size;
-    cursor_idx += text_size;
-    *(buffer + buffer_size) = '\0';
+    memmove(line->text + buffer->cursor_idx_x + text_size , line->text + buffer->cursor_idx_x , line->size - buffer->cursor_idx_x);
+    memcpy(line->text + buffer->cursor_idx_x, text , text_size);
+    line->size += text_size;
+    buffer->cursor_idx_x += text_size;
+    *(line->text + line->size) = '\0';
+}
+
+void backspace(Buffer *buffer){
+    Line *line = &buffer->lines[buffer->cursor_idx_y];
+    if(buffer->cursor_idx_x > 0){
+        memmove(line->text + buffer->cursor_idx_x - 1 , line->text + buffer->cursor_idx_x , line->size - buffer->cursor_idx_x);
+        buffer->cursor_idx_x--;
+        line->size--;
+        *(line->text  + line->size) = '\0';
+    }
+}
+
+void delete(Buffer *buffer){
+    Line *line = &buffer->lines[buffer->cursor_idx_y];
+    if(buffer->cursor_idx_x  < line->size){
+        memmove(line->text + buffer->cursor_idx_x  , line->text + buffer->cursor_idx_x  + 1 , line->size - buffer->cursor_idx_x  - 1);
+        line->size--;
+        *(line->text + line->size) = '\0';
+    }
 }
 
 int main()
@@ -215,6 +251,17 @@ int main()
     SDL_Texture *spritesheet = load_texture(bitmap , renderer);
 
     scc(SDL_StartTextInput(window));
+
+    Buffer buffer = {
+        .capacity = BUFFER_CAP,
+        .size = 1,
+        .lines = malloc(sizeof(Line) * BUFFER_CAP),
+        .cursor_idx_x = 0,
+        .cursor_idx_y = 0,
+    };
+
+    buffer.lines[0].text = calloc(BUFFER_CAP , 1);
+    buffer.lines[0].line_CAP = BUFFER_CAP;
     
     bool running = true;
     SDL_Event event;
@@ -227,43 +274,34 @@ int main()
                 case SDL_EVENT_KEY_DOWN:{
                     switch(event.key.key){
                         case SDLK_LEFT:{
-                            if(cursor_idx > 0)cursor_idx--;
+                            if(buffer.cursor_idx_x > 0)buffer.cursor_idx_x--;
                         }break;
                         case SDLK_RIGHT:{
-                            if(cursor_idx < buffer_size)cursor_idx++;
+                            if(buffer.cursor_idx_x  < buffer.lines[buffer.cursor_idx_y].size)buffer.cursor_idx_x++;
                         }break;
                         case SDLK_BACKSPACE:{
-                            if(cursor_idx > 0){
-                                memmove(buffer + cursor_idx - 1 , buffer + cursor_idx , buffer_size - cursor_idx);
-                                cursor_idx--;
-                                buffer_size--;
-                                *(buffer + buffer_size) = '\0';
-                            }
+                            backspace(&buffer);
                         }break;
                         case SDLK_DELETE:{
-                            if(cursor_idx < buffer_size){
-                                memmove(buffer + cursor_idx , buffer + cursor_idx + 1 , buffer_size - cursor_idx - 1);
-                                buffer_size--;
-                                *(buffer + buffer_size) = '\0';
-                            }
+                            delete(&buffer);
                         }break;
                         case SDLK_TAB:{
                             size_t tabSize = 4;
                             const char tab[5] = "    ";
-                            insertText(tabSize , tab);
+                            insertText(tabSize , tab , &buffer);
                         }
                     }
                 }break;
                 case SDL_EVENT_TEXT_INPUT:{
                     size_t text_size = strlen(event.text.text);
-                    insertText(text_size , event.text.text);
+                    insertText(text_size , event.text.text , &buffer);
                 }break;
             }
         }
 
         scc(SDL_SetRenderDrawColor(renderer , 20 , 20 , 20 , 255));
         scc(SDL_RenderClear(renderer));
-        renderText(renderer , spritesheet , cdata , buffer , start_x , start_y);
+        renderText(renderer , &buffer , spritesheet , cdata  , start_x , start_y);
         renderCursor(renderer);
         scc(SDL_RenderPresent(renderer));
     }
