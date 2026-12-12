@@ -342,6 +342,20 @@ void delete(Buffer *buffer){
     }
 }
 
+void cursor_up(Buffer *buffer){
+    if(buffer->cursor_idx_y > 0){
+        buffer->cursor_idx_y--;
+        if(buffer->cursor_idx_x > buffer->lines[buffer->cursor_idx_y].size) buffer->cursor_idx_x = buffer->lines[buffer->cursor_idx_y].size;
+    }
+}
+
+void cursor_down(Buffer *buffer){
+    if(buffer->cursor_idx_y < buffer->size - 1){
+        buffer->cursor_idx_y++;
+        if(buffer->cursor_idx_x > buffer->lines[buffer->cursor_idx_y].size) buffer->cursor_idx_x = buffer->lines[buffer->cursor_idx_y].size;
+    }
+}
+
 int main()
 {
     scc(SDL_Init(SDL_INIT_VIDEO));
@@ -390,14 +404,10 @@ int main()
                             insert_new_line(&buffer);
                         }break;
                         case SDLK_UP:{
-                            if(buffer.cursor_idx_y > 0){
-                                buffer.cursor_idx_y--;
-                            }
+                            cursor_up(&buffer);
                         }break;
                         case SDLK_DOWN:{
-                            if(buffer.cursor_idx_y < buffer.size){
-                                buffer.cursor_idx_y++;
-                            }
+                            cursor_down(&buffer);
                         }
                     }
                 }break;
