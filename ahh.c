@@ -21,6 +21,8 @@
 #define start_y 50.0f
 
 #define BUFFER_CAP 1024
+#define BUFFER_INIT_CAP 32
+#define LINE_INIT_CAP 64
 
 #define todo \
 do\
@@ -110,36 +112,40 @@ static unsigned char* read_file(const char *filePath){
     return file_data;
 }
 
-void renderText(SDL_Renderer *renderer , Buffer *buffer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata ,  float x , float y ){
-    Line *line = &buffer->lines[buffer->cursor_idx_y];
-    if(buffer->cursor_idx_x  > line->size)buffer->cursor_idx_x = line->size;
-    for(size_t i = 0 ; i < line->size ; i++){
-        if(i == buffer->cursor_idx_x ){
+void renderText(SDL_Renderer *renderer , Buffer *buffer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata ,  float init_x , float init_y){
+    for(size_t row = 0 ; row < buffer->size ; row++){
+        float x = init_x;
+        float y = init_y + (row * FONT_size);
+        Line *line = &buffer->lines[row];
+        if(row == buffer->cursor_idx_y && buffer->cursor_idx_x  > line->size)buffer->cursor_idx_x = line->size;
+        for(size_t col = 0 ; col < line->size ; col++){
+            if(row == buffer->cursor_idx_y && col == buffer->cursor_idx_x){
+                cursor_x = x;
+                cursor_y = y;
+            }
+            unsigned char c = (unsigned char)line->text[col];
+            assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
+            
+            stbtt_aligned_quad q;
+            stbtt_GetBakedQuad(cdata , spritesheet_W , spritesheet_H , c - ASCII_LOW_LIMIT , &x , &y , &q , 1);
+            SDL_FRect src = {
+                .x = q.s0 * spritesheet_W,
+                .y = q.t0 * spritesheet_H,
+                .w = (q.s1 - q.s0) * spritesheet_W,
+                .h = (q.t1 - q.t0) * spritesheet_H,
+            };
+            SDL_FRect dst = {
+                .x = q.x0,
+                .y = q.y0,
+                .w = (q.x1 - q.x0),
+                .h = (q.y1 - q.y0),
+            };
+            SDL_RenderTexture(renderer , spritesheet , &src , &dst);
+        }
+        if(row == buffer->cursor_idx_y && buffer->cursor_idx_x == line->size){
             cursor_x = x;
             cursor_y = y;
         }
-        unsigned char c = (unsigned char)line->text[i];
-        assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
-        
-        stbtt_aligned_quad q;
-        stbtt_GetBakedQuad(cdata , spritesheet_W , spritesheet_H , c - ASCII_LOW_LIMIT , &x , &y , &q , 1);
-        SDL_FRect src = {
-            .x = q.s0 * spritesheet_W,
-            .y = q.t0 * spritesheet_H,
-            .w = (q.s1 - q.s0) * spritesheet_W,
-            .h = (q.t1 - q.t0) * spritesheet_H,
-        };
-        SDL_FRect dst = {
-            .x = q.x0,
-            .y = q.y0,
-            .w = (q.x1 - q.x0),
-            .h = (q.y1 - q.y0),
-        };
-        SDL_RenderTexture(renderer , spritesheet , &src , &dst);
-    }
-    if(buffer->cursor_idx_x  == line->size){
-        cursor_x = x;
-        cursor_y = y;
     }
 }
 
@@ -205,12 +211,49 @@ static SDL_Texture * load_texture(unsigned char *bitmap , SDL_Renderer *renderer
     return spritesheet;
 }
 
-void insertText(size_t text_size , const char *text , Buffer *buffer){
-    Line *line = &buffer->lines[buffer->cursor_idx_y];
-    const size_t free_space = line->line_CAP - 1 - line->size;
-    if(text_size > free_space){
-        text_size = free_space;
+
+void line_grow(Line *line , size_t needed){
+    size_t new_cap = line->line_CAP;
+    while(new_cap - line->size < needed){
+        if(new_cap == 0){
+            new_cap = LINE_INIT_CAP;
+        }else{
+            new_cap = new_cap*2;
+        }
     }
+    if(new_cap != line->line_CAP){
+        line->text = realloc(line->text , new_cap);
+        if(!line->text){
+            fprintf(stderr , "line realloc failure");
+            exit(1);
+        }
+        line->line_CAP = new_cap;
+    }
+}
+
+void buffer_grow(Buffer *buffer){
+    if(buffer->size == buffer->capacity){
+        if(buffer->capacity == 0){
+            buffer->capacity = BUFFER_INIT_CAP;
+        }else{
+            buffer->capacity = buffer->capacity * 2;
+        }
+        buffer->lines = realloc(buffer->lines , buffer->capacity * sizeof(Line));
+        if(!buffer->lines){
+            fprintf(stderr , "Buffer realloc error ");
+            exit(1);
+        }
+    }
+}
+
+void insertText(size_t text_size , const char *text , Buffer *buffer){
+    if(buffer->size == 0){
+        buffer_grow(buffer);
+        memset(&buffer->lines[0], 0, sizeof(Line)); 
+        buffer->size = 1;
+    }
+    Line *line = &buffer->lines[buffer->cursor_idx_y];
+    line_grow(line , text_size+1);
     memmove(line->text + buffer->cursor_idx_x + text_size , line->text + buffer->cursor_idx_x , line->size - buffer->cursor_idx_x);
     memcpy(line->text + buffer->cursor_idx_x, text , text_size);
     line->size += text_size;
@@ -252,16 +295,7 @@ int main()
 
     scc(SDL_StartTextInput(window));
 
-    Buffer buffer = {
-        .capacity = BUFFER_CAP,
-        .size = 1,
-        .lines = malloc(sizeof(Line) * BUFFER_CAP),
-        .cursor_idx_x = 0,
-        .cursor_idx_y = 0,
-    };
-
-    buffer.lines[0].text = calloc(BUFFER_CAP , 1);
-    buffer.lines[0].line_CAP = BUFFER_CAP;
+    Buffer buffer = {0};
     
     bool running = true;
     SDL_Event event;
