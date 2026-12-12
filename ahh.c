@@ -293,9 +293,39 @@ void insertText(size_t text_size , const char *text , Buffer *buffer){
     *(line->text + line->size) = '\0';
 }
 
+void remove_line(Buffer *buffer){
+    size_t row = buffer->cursor_idx_y;
+    size_t col = buffer->cursor_idx_x;
+    if(row > 0 && col == 0){
+        Line *curr = &buffer->lines[row];
+        Line *prev = &buffer->lines[row-1];
+        size_t prev_old_size = prev->size;
+
+        if(curr->size > 0){
+            line_grow(prev , curr->size+1);
+            memmove(prev->text +  prev->size , curr->text , curr->size);
+            prev->size += curr->size;
+            *(prev->text + prev->size) = '\0';
+        }
+
+        free(curr->text);
+
+        if(row + 1 < buffer->size){
+            memmove(curr , &buffer->lines[row+1] , (buffer->size - row - 1)*sizeof(Line));
+        }
+        buffer->cursor_idx_y = row - 1;
+        buffer->cursor_idx_x = prev_old_size;
+        buffer->size--;
+    }
+}
+
 void backspace(Buffer *buffer){
     Line *line = &buffer->lines[buffer->cursor_idx_y];
-    if(buffer->cursor_idx_x > 0){
+    if(buffer->cursor_idx_x == 0){
+        if(buffer->cursor_idx_y > 0){
+            remove_line(buffer);
+        }
+    }else{
         memmove(line->text + buffer->cursor_idx_x - 1 , line->text + buffer->cursor_idx_x , line->size - buffer->cursor_idx_x);
         buffer->cursor_idx_x--;
         line->size--;
