@@ -246,6 +246,38 @@ void buffer_grow(Buffer *buffer){
     }
 }
 
+void insert_new_line(Buffer *buffer){
+    buffer_grow(buffer);
+    
+    if(buffer->size == 0){
+        memset(&buffer->lines[0], 0, sizeof(Line)); 
+        buffer->size = 1;
+    }
+    buffer->size++;
+
+    size_t row = buffer->cursor_idx_y;
+    size_t col = buffer->cursor_idx_x;
+
+    Line *curr = &buffer->lines[row];
+    Line *next = &buffer->lines[row+1];
+
+    memmove(next + 1 , next , (buffer->size - row - 2) * sizeof(Line));
+    memset(next , 0 , sizeof(Line));
+
+    size_t text_left = curr->size - col;
+    if(text_left > 0){
+        line_grow(next , text_left+1);
+        memcpy(next ->text, curr->text + col , text_left);
+        next->size = text_left;
+        *(next->text + next->size) = '\0';
+        curr->size = col;
+        *(curr->text + curr->size) = '\0';
+    }
+
+    buffer->cursor_idx_y++;
+    buffer->cursor_idx_x = 0;
+}
+
 void insertText(size_t text_size , const char *text , Buffer *buffer){
     if(buffer->size == 0){
         buffer_grow(buffer);
@@ -323,6 +355,19 @@ int main()
                             size_t tabSize = 4;
                             const char tab[5] = "    ";
                             insertText(tabSize , tab , &buffer);
+                        }break;
+                        case SDLK_RETURN:{
+                            insert_new_line(&buffer);
+                        }break;
+                        case SDLK_UP:{
+                            if(buffer.cursor_idx_y > 0){
+                                buffer.cursor_idx_y--;
+                            }
+                        }break;
+                        case SDLK_DOWN:{
+                            if(buffer.cursor_idx_y < buffer.size){
+                                buffer.cursor_idx_y++;
+                            }
                         }
                     }
                 }break;
