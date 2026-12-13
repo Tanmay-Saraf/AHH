@@ -30,5 +30,7 @@ void delete_text(Buffer *buffer);
 
 void cursor_up(Buffer *buffer);
 void cursor_down(Buffer *buffer);
+void cursor_left(Buffer *buffer);
+void cursor_right(Buffer *buffer);
 
 #endif

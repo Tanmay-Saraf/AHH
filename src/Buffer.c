@@ -158,8 +158,29 @@ void cursor_up(Buffer *buffer){
 }
 
 void cursor_down(Buffer *buffer){
+    if(buffer->size == 0)return ;
     if(buffer->cursor_idx_y < buffer->size - 1){
         buffer->cursor_idx_y++;
         if(buffer->cursor_idx_x > buffer->lines[buffer->cursor_idx_y].size) buffer->cursor_idx_x = buffer->lines[buffer->cursor_idx_y].size;
+    }
+}
+
+void cursor_left(Buffer *buffer){
+    if(buffer->cursor_idx_x > 0){
+        buffer->cursor_idx_x--;
+    }else if(buffer->cursor_idx_x == 0 && buffer->cursor_idx_y > 0){
+        buffer->cursor_idx_y--;
+        buffer->cursor_idx_x = buffer->lines[buffer->cursor_idx_y].size;
+    }
+}
+
+void cursor_right(Buffer *buffer){
+    if(buffer->size == 0)return ;
+    Line *line = &buffer->lines[buffer->cursor_idx_y];
+    if(buffer->cursor_idx_x  < line->size){
+        buffer->cursor_idx_x++;
+    }else if(buffer->cursor_idx_x == line->size && buffer->cursor_idx_y < buffer->size - 1){
+        buffer->cursor_idx_y++;
+        buffer->cursor_idx_x = 0;
     }
 }

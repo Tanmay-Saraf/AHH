@@ -256,10 +256,10 @@ int main(int argc , char **argv)
                 case SDL_EVENT_KEY_DOWN:{
                     switch(event.key.key){
                         case SDLK_LEFT:{
-                            if(buffer.cursor_idx_x > 0)buffer.cursor_idx_x--;
+                            cursor_left(&buffer);
                         }break;
                         case SDLK_RIGHT:{
-                            if(buffer.cursor_idx_x  < buffer.lines[buffer.cursor_idx_y].size)buffer.cursor_idx_x++;
+                            cursor_right(&buffer);
                         }break;
                         case SDLK_BACKSPACE:{
                             backspace(&buffer);
