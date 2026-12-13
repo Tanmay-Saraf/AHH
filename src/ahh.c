@@ -229,7 +229,12 @@ void save_file(const char *File_path , Buffer *buffer){
     for(size_t i = 0 ; i < buffer->size ; i++){
         Line *line = &buffer->lines[i];
         if(line->size > 0){
-            fwrite(line->text , 1 , line->size , f);
+            size_t written = fwrite(line->text , 1 , line->size , f);
+            if(written < line->size){
+                fprintf(stderr, "File write failed ");
+                fclose(f);
+                return ;
+            }
         }
 
         if(i + 1 < buffer->size){
