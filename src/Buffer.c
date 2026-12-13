@@ -154,6 +154,8 @@ void cursor_up(Buffer *buffer){
     if(buffer->cursor_idx_y > 0){
         buffer->cursor_idx_y--;
         if(buffer->cursor_idx_x > buffer->lines[buffer->cursor_idx_y].size) buffer->cursor_idx_x = buffer->lines[buffer->cursor_idx_y].size;
+    }else if(buffer->cursor_idx_y == 0 && buffer->cursor_idx_x > 0){
+        buffer->cursor_idx_x--;
     }
 }
 
@@ -162,6 +164,8 @@ void cursor_down(Buffer *buffer){
     if(buffer->cursor_idx_y < buffer->size - 1){
         buffer->cursor_idx_y++;
         if(buffer->cursor_idx_x > buffer->lines[buffer->cursor_idx_y].size) buffer->cursor_idx_x = buffer->lines[buffer->cursor_idx_y].size;
+    }else if(buffer->cursor_idx_y == buffer->size -1 && buffer->cursor_idx_x < buffer->lines[buffer->cursor_idx_y].size){
+        buffer->cursor_idx_x++;
     }
 }
 

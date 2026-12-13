@@ -49,39 +49,39 @@ static float cursor_y = start_y;
 static unsigned char* read_file(const char *filePath , size_t *file_size){
     FILE *f = fopen(filePath , "rb");
     if(!f){
-        fprintf(stderr , "FONT FILE READ ERROR\n");
+        fprintf(stderr , "FILE READ ERROR\n");
         return NULL;
     }
 
     if(fseek(f , 0 , SEEK_END) != 0){
-        fprintf(stderr , "FONT FILE READ ERROR\n");
+        fprintf(stderr , "FILE READ ERROR\n");
         fclose(f);
         return NULL;
     }
 
     long size = ftell(f);
     if(size < 0){
-        fprintf(stderr , "FONT FILE READ ERROR\n");
+        fprintf(stderr , "FILE READ ERROR\n");
         fclose(f);
         return NULL;
     }
 
     if(fseek(f , 0 , SEEK_SET) != 0){
-        fprintf(stderr , "FONT FILE READ ERROR\n");
+        fprintf(stderr , "FILE READ ERROR\n");
         fclose(f);
         return NULL;
     }
 
     unsigned char *file_data = malloc((size_t)size);
     if(!file_data){
-        fprintf(stderr , "FONT FILE READ ERROR\n");
+        fprintf(stderr , "FILE READ ERROR\n");
         fclose(f);
         return NULL;
     }
 
     size_t bytes_read = fread(file_data , 1 , (size_t)size , f);
     if(bytes_read != (size_t)size){
-        fprintf(stderr , "FONT FILE READ ERROR\n");
+        fprintf(stderr , "FILE READ ERROR\n");
         free(file_data);
         fclose(f);
         return NULL;
@@ -218,9 +218,31 @@ void open_file_and_load(Buffer *buffer , unsigned char *file_data , size_t *file
     buffer->cursor_idx_y = 0;
 }
 
+void save_file(const char *File_path , Buffer *buffer){
+    if(!File_path)return ;
+    FILE *f = fopen(File_path , "wb");
+    if(!f){
+        fprintf(stderr , "Failed to save the file");
+        return ;
+    }
+
+    for(size_t i = 0 ; i < buffer->size ; i++){
+        Line *line = &buffer->lines[i];
+        if(line->size > 0){
+            fwrite(line->text , 1 , line->size , f);
+        }
+
+        if(i + 1 < buffer->size){
+            fputc('\n' , f);
+        }
+    }
+
+    fclose(f);
+}
+
 int main(int argc , char **argv)
 {
-    const char *File_path;
+    const char *File_path = NULL;
     if(argc > 1){
         File_path = argv[1];
     }
@@ -242,7 +264,12 @@ int main(int argc , char **argv)
     if(File_path){
         size_t file_size;
         unsigned char *file_data = read_file(File_path , &file_size);
+        if(!file_data){
+            fprintf(stderr , "Unable to open the file ");
+            exit(1);
+        }
         open_file_and_load(&buffer , file_data , &file_size);
+        free(file_data);
     }
     
     bool running = true;
@@ -255,6 +282,11 @@ int main(int argc , char **argv)
                 }break;
                 case SDL_EVENT_KEY_DOWN:{
                     switch(event.key.key){
+                        case SDLK_S:{
+                            if(event.key.mod && SDL_KMOD_CTRL){
+                                save_file(File_path , &buffer);
+                            }
+                        }break;
                         case SDLK_LEFT:{
                             cursor_left(&buffer);
                         }break;
