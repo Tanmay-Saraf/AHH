@@ -91,6 +91,12 @@ void insertText(size_t text_size , const char *text , Buffer *buffer){
     *(line->text + line->size) = '\0';
 }
 
+void insert_tab(Buffer *buffer){
+    size_t tabSize = 4;
+    const char tab[5] = "    ";
+    insertText(tabSize , tab , buffer);
+}
+
 // line and text removal
 
 void remove_line(Buffer *buffer){

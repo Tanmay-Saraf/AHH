@@ -21,7 +21,6 @@
 #define start_x 30.0f
 #define start_y 50.0f
 
-
 #define todo \
 do\
 {\
@@ -29,14 +28,14 @@ do\
     abort();\
 } while (0)
 
-void scc(bool res){
+static void scc(bool res){
     if(!res){
         fprintf(stderr , "SDL ERROR : %s\n" , SDL_GetError());
         exit(1);
     }
 }
 
-void *scp(void *res){
+static void *scp(void *res){
     if(!res){
         fprintf(stderr , "SDL ERROR : %s\n" , SDL_GetError());
         exit(1);
@@ -47,7 +46,7 @@ void *scp(void *res){
 static float cursor_x = start_x;
 static float cursor_y = start_y;
 
-static unsigned char* read_file(const char *filePath){
+static unsigned char* read_file(const char *filePath , size_t *file_size){
     FILE *f = fopen(filePath , "rb");
     if(!f){
         fprintf(stderr , "FONT FILE READ ERROR\n");
@@ -87,6 +86,7 @@ static unsigned char* read_file(const char *filePath){
         fclose(f);
         return NULL;
     }
+    *file_size = bytes_read;
     fclose(f);
     return file_data;
 }
@@ -140,7 +140,8 @@ void renderCursor(SDL_Renderer *renderer){
 }
 
 static unsigned char * load_font(stbtt_bakedchar *cdata){
-    unsigned char *font_data = read_file(FONT_filepath);
+    size_t font_file_size;
+    unsigned char *font_data = read_file(FONT_filepath , &font_file_size);
     if(!font_data){
         fprintf(stderr , "FONT FILE READ ERROR\n");
         exit(1);
@@ -173,7 +174,6 @@ static unsigned char * load_font(stbtt_bakedchar *cdata){
     return bitmap;
 }
 
-
 static SDL_Texture * load_texture(unsigned char *bitmap , SDL_Renderer *renderer){
     SDL_Surface *surface = scp(SDL_CreateSurface(spritesheet_W, spritesheet_H , SDL_PIXELFORMAT_RGBA32));
     
@@ -190,8 +190,40 @@ static SDL_Texture * load_texture(unsigned char *bitmap , SDL_Renderer *renderer
     return spritesheet;
 }
 
-int main()
+void open_file_and_load(Buffer *buffer , unsigned char *file_data , size_t *file_size){
+    size_t st = 0;
+    const char *text = (const char *)file_data;
+    for(size_t i = 0 ; i < *file_size ; i++){
+        if(text[i] == '\t'){
+            if(i > st){
+                insertText(i - st , text + st , buffer);
+            }
+            insert_tab(buffer);
+            st = i+1;
+        }
+        else if(text[i] == '\n'){
+            size_t len = i - st;
+            if(len > 0 && i > 0 && text[i-1] == '\r')len--;
+            insertText(len  , text + st , buffer);
+            insert_new_line(buffer);
+            st = i+1;
+        }
+    }
+    if(st < *file_size){
+        size_t len = *file_size - st;
+        if(len > 0 && *file_size > 0 && text[*file_size-1] == '\r')len--;
+        insertText(len , text + st , buffer);
+    }
+    buffer->cursor_idx_x = 0;
+    buffer->cursor_idx_y = 0;
+}
+
+int main(int argc , char **argv)
 {
+    const char *File_path;
+    if(argc > 1){
+        File_path = argv[1];
+    }
     scc(SDL_Init(SDL_INIT_VIDEO));
 
     SDL_Window *window = scp(SDL_CreateWindow("AHH - TEXT EDITOR", 600, 400, SDL_WINDOW_RESIZABLE));
@@ -206,6 +238,12 @@ int main()
     scc(SDL_StartTextInput(window));
 
     Buffer buffer = {0};
+
+    if(File_path){
+        size_t file_size;
+        unsigned char *file_data = read_file(File_path , &file_size);
+        open_file_and_load(&buffer , file_data , &file_size);
+    }
     
     bool running = true;
     SDL_Event event;
@@ -230,9 +268,7 @@ int main()
                             delete_text(&buffer);
                         }break;
                         case SDLK_TAB:{
-                            size_t tabSize = 4;
-                            const char tab[5] = "    ";
-                            insertText(tabSize , tab , &buffer);
+                            insert_tab(&buffer);
                         }break;
                         case SDLK_RETURN:{
                             insert_new_line(&buffer);

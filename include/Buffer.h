@@ -22,6 +22,7 @@ typedef struct{
 
 void insert_new_line(Buffer *buffer);
 void insertText(size_t text_size , const char *text , Buffer *buffer);
+void insert_tab(Buffer *buffer);
 
 void remove_line(Buffer *buffer);
 void backspace(Buffer *buffer);
