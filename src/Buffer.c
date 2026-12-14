@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BUFFER_CAP 1024
+#define BUFFER_CAP 1204
 #define BUFFER_INIT_CAP 32
 #define LINE_INIT_CAP 64
 
