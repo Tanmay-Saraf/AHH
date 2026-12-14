@@ -91,6 +91,24 @@ static unsigned char* read_file(const char *filePath , size_t *file_size){
     return file_data;
 }
 
+void render_char(SDL_Renderer *renderer , unsigned char c , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , float *x , float *y){
+    stbtt_aligned_quad q;
+    stbtt_GetBakedQuad(cdata , spritesheet_W , spritesheet_H , c - ASCII_LOW_LIMIT , x , y , &q , 1);
+    SDL_FRect src = {
+        .x = q.s0 * spritesheet_W,
+        .y = q.t0 * spritesheet_H,
+        .w = (q.s1 - q.s0) * spritesheet_W,
+        .h = (q.t1 - q.t0) * spritesheet_H,
+    };
+    SDL_FRect dst = {
+        .x = q.x0,
+        .y = q.y0,
+        .w = (q.x1 - q.x0),
+        .h = (q.y1 - q.y0),
+    };
+    SDL_RenderTexture(renderer , spritesheet , &src , &dst);
+}
+
 void renderText(SDL_Renderer *renderer , Buffer *buffer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata ,  float init_x , float init_y){
     for(size_t row = 0 ; row < buffer->size ; row++){
         float x = init_x;
@@ -104,22 +122,8 @@ void renderText(SDL_Renderer *renderer , Buffer *buffer , SDL_Texture *spriteshe
             }
             unsigned char c = (unsigned char)line->text[col];
             assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
+            render_char(renderer , c , spritesheet , cdata  , &x, &y);
             
-            stbtt_aligned_quad q;
-            stbtt_GetBakedQuad(cdata , spritesheet_W , spritesheet_H , c - ASCII_LOW_LIMIT , &x , &y , &q , 1);
-            SDL_FRect src = {
-                .x = q.s0 * spritesheet_W,
-                .y = q.t0 * spritesheet_H,
-                .w = (q.s1 - q.s0) * spritesheet_W,
-                .h = (q.t1 - q.t0) * spritesheet_H,
-            };
-            SDL_FRect dst = {
-                .x = q.x0,
-                .y = q.y0,
-                .w = (q.x1 - q.x0),
-                .h = (q.y1 - q.y0),
-            };
-            SDL_RenderTexture(renderer , spritesheet , &src , &dst);
         }
         if(row == buffer->cursor_idx_y && buffer->cursor_idx_x == line->size){
             cursor_x = x;
@@ -137,6 +141,39 @@ void renderCursor(SDL_Renderer *renderer){
         .h = (float)FONT_size,
     };
     scc(SDL_RenderFillRect(renderer , &coords));
+}
+
+
+void render_prompt_line(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , float init_x , float init_y){
+    if(prompt.prompt_cursor_idx > prompt.prompt_line.size)prompt.prompt_cursor_idx = prompt.prompt_line.size;
+    cursor_y = init_y;
+    for(size_t col = 0 ; col < prompt.prompt_line.size ; col++){
+        if(col == prompt.prompt_cursor_idx){
+            cursor_x = init_x;
+        }
+        unsigned char c = (unsigned char)prompt.prompt_line.text[col];
+        assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
+
+        render_char(renderer , c , spritesheet , cdata , &init_x , &init_y);
+    }
+    if(prompt.prompt_cursor_idx == prompt.prompt_line.size){
+        cursor_x = init_x;
+    }
+}
+
+
+void render_prompt_box(SDL_Renderer *renderer , SDL_Window *window , SDL_Texture *spritesheet , stbtt_bakedchar *cdata){
+    int window_width , window_height;
+    scc(SDL_GetWindowSize(window , &window_width , &window_height));
+    const SDL_FRect prompt_box = {
+        .x = 0.0f,
+        .y = (float)window_height - 45.0f,
+        .w = (float)window_width,
+        .h = (float)45.0f,
+    };
+    SDL_SetRenderDrawColor(renderer , 45 , 45 , 45 , 255);
+    SDL_RenderFillRect(renderer , &prompt_box);
+    render_prompt_line(renderer , spritesheet , cdata , 10.0f , (float)window_height - 12.0f);
 }
 
 static unsigned char * load_font(stbtt_bakedchar *cdata){
@@ -242,7 +279,10 @@ void save_file(const char *File_path , Buffer *buffer){
         }
     }
 
-    fclose(f);
+    if(fclose(f) != 0){
+        fprintf(stderr , "Not able close file after writing");
+        return ;
+    }
 }
 
 int main(int argc , char **argv)
@@ -276,7 +316,7 @@ int main(int argc , char **argv)
         open_file_and_load(&buffer , file_data , &file_size);
         free(file_data);
     }
-    
+    save_file(File_path , &buffer);
     bool running = true;
     SDL_Event event;
     while(running){
@@ -288,8 +328,15 @@ int main(int argc , char **argv)
                 case SDL_EVENT_KEY_DOWN:{
                     switch(event.key.key){
                         case SDLK_S:{
-                            if(event.key.mod && SDL_KMOD_CTRL){
-                                save_file(File_path , &buffer);
+                            if((event.key.mod & SDL_KMOD_CTRL) && !event.key.repeat){
+                                if(File_path){
+                                    save_file(File_path , &buffer);
+                                }else{
+                                    prompt.prompt_mode = true;
+                                    prompt.prompt_cursor_idx = 0;
+                                    prompt.prompt_line.size = 0;
+                                    if(prompt.prompt_line.text)prompt.prompt_line.text[0] = '\0';
+                                }
                             }
                         }break;
                         case SDLK_LEFT:{
@@ -305,17 +352,33 @@ int main(int argc , char **argv)
                             delete_text(&buffer);
                         }break;
                         case SDLK_TAB:{
-                            insert_tab(&buffer);
+                            if(!prompt.prompt_mode){
+                                insert_tab(&buffer);
+                            }
                         }break;
                         case SDLK_RETURN:{
-                            insert_new_line(&buffer);
+                            if(prompt.prompt_mode){
+                                if(prompt.prompt_line.size > 0){
+                                    File_path = malloc(prompt.prompt_line.size + 1);
+                                    memcpy((char *)File_path, prompt.prompt_line.text, prompt.prompt_line.size + 1);
+                                    save_file(File_path , &buffer);
+                                    prompt.prompt_mode = false;
+                                }
+                            }else{
+                                insert_new_line(&buffer);
+                            }
                         }break;
                         case SDLK_UP:{
                             cursor_up(&buffer);
                         }break;
                         case SDLK_DOWN:{
                             cursor_down(&buffer);
-                        }
+                        }break;
+                        case SDLK_ESCAPE:{
+                            if(prompt.prompt_mode){
+                                prompt.prompt_mode = false;
+                            }
+                        }break;
                     }
                 }break;
                 case SDL_EVENT_TEXT_INPUT:{
@@ -328,6 +391,9 @@ int main(int argc , char **argv)
         scc(SDL_SetRenderDrawColor(renderer , 20 , 20 , 20 , 255));
         scc(SDL_RenderClear(renderer));
         renderText(renderer , &buffer , spritesheet , cdata  , start_x , start_y);
+        if(prompt.prompt_mode){
+            render_prompt_box(renderer , window , spritesheet , cdata);
+        }
         renderCursor(renderer);
         scc(SDL_RenderPresent(renderer));
     }

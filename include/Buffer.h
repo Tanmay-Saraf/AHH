@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 typedef struct{
     size_t line_CAP;
@@ -19,6 +20,13 @@ typedef struct{
     size_t cursor_idx_y;
 }Buffer;
 
+typedef struct{
+    bool prompt_mode;
+    Line prompt_line;
+    size_t prompt_cursor_idx;
+} Prompt;
+
+extern Prompt prompt;
 
 void insert_new_line(Buffer *buffer);
 void insertText(size_t text_size , const char *text , Buffer *buffer);
