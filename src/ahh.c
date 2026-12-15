@@ -47,6 +47,7 @@ static float cursor_x = start_x;
 static float cursor_y = start_y;
 
 static float camera_y = 0.0f;
+static float camera_x = 0.0f;
 
 static float top_margin = 50.0f;
 
@@ -290,20 +291,30 @@ void save_file(const char *File_path , Buffer *buffer){
 }
 
 
-void update_camera(SDL_Window *window , float doc_cursor_y){
+void update_camera(SDL_Window *window , float doc_cursor_y , float doc_cursor_x){
     int win_w, win_h;
     SDL_GetWindowSize(window, &win_w, &win_h);
     float bottom_margin = (float)win_h - 60.0f;
-    if (bottom_margin < top_margin) bottom_margin = top_margin;
-    if (doc_cursor_y - camera_y < top_margin) {
+    if(bottom_margin < top_margin) bottom_margin = top_margin;
+    if(doc_cursor_y - camera_y < top_margin){
         camera_y = doc_cursor_y - top_margin;
     }
-    if (doc_cursor_y - camera_y > bottom_margin) {
+    if(doc_cursor_y - camera_y > bottom_margin){
         camera_y = doc_cursor_y - bottom_margin;
     }
-    if (camera_y < 0.0f) {
+    if(camera_y < 0.0f){
         camera_y = 0.0f;
     }
+    float right_margin = (float)win_w - 30.0f;
+    float left_margin = 30.0f;
+    if(right_margin < left_margin)right_margin = left_margin;
+    if(doc_cursor_x - camera_x < left_margin){
+        camera_x = doc_cursor_x - left_margin;
+    }
+    if(doc_cursor_x - camera_x > right_margin){
+        camera_x = doc_cursor_x - right_margin;
+    }
+    if(camera_x < 0.0f)camera_x = 0.0f;
 }
 
 int main(int argc , char **argv)
@@ -413,8 +424,9 @@ int main(int argc , char **argv)
         scc(SDL_SetRenderDrawColor(renderer , 20 , 20 , 20 , 255));
         scc(SDL_RenderClear(renderer));
         float doc_cursor_y = start_y + (buffer.cursor_idx_y * FONT_size);
-        update_camera(window , doc_cursor_y);
-        renderText(renderer , &buffer , spritesheet , cdata  , start_x , start_y-camera_y);
+        float doc_cursor_x = start_x + (buffer.cursor_idx_x * cdata[0].xadvance);
+        update_camera(window , doc_cursor_y , doc_cursor_x);
+        renderText(renderer , &buffer , spritesheet , cdata  , start_x-camera_x , start_y-camera_y);
         if(prompt.prompt_mode){
             render_prompt_box(renderer , window , spritesheet , cdata);
         }
