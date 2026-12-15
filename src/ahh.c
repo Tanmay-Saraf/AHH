@@ -18,8 +18,10 @@
 
 #define FONT_size 32
 
-#define start_x 30.0f
+#define start_x 10.0f
 #define start_y 50.0f
+
+#define sno_scale 0.85
 
 #define todo \
 do\
@@ -48,8 +50,6 @@ static float cursor_y = start_y;
 
 static float camera_y = 0.0f;
 static float camera_x = 0.0f;
-
-static float top_margin = 50.0f;
 
 static unsigned char* read_file(const char *filePath , size_t *file_size){
     FILE *f = fopen(filePath , "rb");
@@ -96,21 +96,25 @@ static unsigned char* read_file(const char *filePath , size_t *file_size){
     return file_data;
 }
 
-void render_char(SDL_Renderer *renderer , unsigned char c , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , float *x , float *y){
+void render_char(SDL_Renderer *renderer , unsigned char c , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , float *x , float *y , float scale){
+    float orig_x = *x;
+    float orig_y = *y;
+    
     stbtt_aligned_quad q;
     stbtt_GetBakedQuad(cdata , spritesheet_W , spritesheet_H , c - ASCII_LOW_LIMIT , x , y , &q , 1);
     SDL_FRect src = {
         .x = q.s0 * spritesheet_W,
         .y = q.t0 * spritesheet_H,
-        .w = (q.s1 - q.s0) * spritesheet_W,
-        .h = (q.t1 - q.t0) * spritesheet_H,
+        .w = (q.s1 - q.s0) * spritesheet_W ,
+        .h = (q.t1 - q.t0) * spritesheet_H ,
     };
     SDL_FRect dst = {
-        .x = q.x0,
-        .y = q.y0,
-        .w = (q.x1 - q.x0),
-        .h = (q.y1 - q.y0),
+        .x = orig_x + (q.x0 - orig_x) * scale,
+        .y = orig_y + (q.y0 - orig_y ) * scale,
+        .w = (q.x1 - q.x0) *scale,
+        .h = (q.y1 - q.y0) *scale,
     };
+    *x = orig_x + (*x - orig_x)*scale;
     SDL_RenderTexture(renderer , spritesheet , &src , &dst);
 }
 
@@ -127,7 +131,7 @@ void renderText(SDL_Renderer *renderer , Buffer *buffer , SDL_Texture *spriteshe
             }
             unsigned char c = (unsigned char)line->text[col];
             assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
-            render_char(renderer , c , spritesheet , cdata  , &x, &y);
+            render_char(renderer , c , spritesheet , cdata  , &x, &y , 1.0f);
             
         }
         if(row == buffer->cursor_idx_y && buffer->cursor_idx_x == line->size){
@@ -136,6 +140,21 @@ void renderText(SDL_Renderer *renderer , Buffer *buffer , SDL_Texture *spriteshe
         }
     }
 }
+
+float get_sno_width(Buffer *buffer , stbtt_bakedchar *cdata , float scale){
+    size_t max_line = buffer->size + 1;
+    size_t digits = 1;
+    while(max_line >= 10){
+        max_line /= 10;
+        digits++;
+    }
+    if(digits < 3)digits = 3;
+    
+    float digit_w = cdata['0'-ASCII_LOW_LIMIT].xadvance * scale;
+    float padding = digit_w * 1.5f;
+    return (digits * digit_w) + padding;
+}
+
 
 void renderCursor(SDL_Renderer *renderer){
     scc(SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255)); 
@@ -148,7 +167,6 @@ void renderCursor(SDL_Renderer *renderer){
     scc(SDL_RenderFillRect(renderer , &coords));
 }
 
-
 void render_prompt_line(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , float init_x , float init_y){
     if(prompt.prompt_cursor_idx > prompt.prompt_line.size)prompt.prompt_cursor_idx = prompt.prompt_line.size;
     cursor_y = init_y;
@@ -159,26 +177,73 @@ void render_prompt_line(SDL_Renderer *renderer , SDL_Texture *spritesheet , stbt
         unsigned char c = (unsigned char)prompt.prompt_line.text[col];
         assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
 
-        render_char(renderer , c , spritesheet , cdata , &init_x , &init_y);
+        render_char(renderer , c , spritesheet , cdata , &init_x , &init_y , 1.0f);
     }
     if(prompt.prompt_cursor_idx == prompt.prompt_line.size){
         cursor_x = init_x;
     }
 }
 
+void render_sno(SDL_Renderer *renderer , Buffer *buffer , SDL_Texture *spritesheet , stbtt_bakedchar *cdata , float sno_w , float init_y , float scale){
+    char str[32];
+    float digit_w = cdata['0'-ASCII_LOW_LIMIT].xadvance * scale;
+    float right_padding = digit_w * 0.75f;
+
+    float y_toFixCentering = -(FONT_size * (1.0f - scale))*0.25f;
+
+    for(size_t row = 0 ; row <= buffer->size ; row++){
+        int len = snprintf(str , sizeof(str) , "%zu" , row+1);
+
+        float text_w = len * digit_w;
+        float x = sno_w - right_padding - text_w;
+        float y = init_y + (row * FONT_size) + y_toFixCentering;
+
+        for(int col = 0; col < len ; col++){
+            unsigned char c = (unsigned char)str[col];
+            assert(c >= ASCII_LOW_LIMIT && c < ASCII_HIGH_LIMIT);
+            render_char(renderer , c , spritesheet , cdata , &x , &y , scale);
+        }
+    }
+}
 
 void render_prompt_box(SDL_Renderer *renderer , SDL_Window *window , SDL_Texture *spritesheet , stbtt_bakedchar *cdata){
-    int window_width , window_height;
-    scc(SDL_GetWindowSize(window , &window_width , &window_height));
+    int win_w , win_h;
+    scc(SDL_GetWindowSize(window , &win_w , &win_h));
     const SDL_FRect prompt_box = {
         .x = 0.0f,
-        .y = (float)window_height - 45.0f,
-        .w = (float)window_width,
+        .y = (float)win_h - 45.0f,
+        .w = (float)win_w,
         .h = (float)45.0f,
     };
     SDL_SetRenderDrawColor(renderer , 45 , 45 , 45 , 255);
     SDL_RenderFillRect(renderer , &prompt_box);
-    render_prompt_line(renderer , spritesheet , cdata , 10.0f , (float)window_height - 12.0f);
+    render_prompt_line(renderer , spritesheet , cdata , 10.0f , (float)win_h - 12.0f);
+}
+
+
+void render_sno_box(SDL_Renderer *renderer ,SDL_Texture *spritesheet , stbtt_bakedchar *cdata  , SDL_Window *window , Buffer *buffer){
+    int win_w , win_h;
+    scc(SDL_GetWindowSize(window , &win_w , &win_h));
+    float scale = 0.85f;
+    float sno_w = get_sno_width(buffer , cdata , scale);
+    const SDL_FRect sno_box = {
+        .x = 0.0f,
+        .y = 0.0f,
+        .w = sno_w,
+        .h = (float)win_h,
+    };
+    SDL_SetRenderDrawColor(renderer , 20 , 20 , 20 , 255);
+    SDL_RenderFillRect(renderer , &sno_box);
+    SDL_SetRenderDrawColor(renderer, 70, 70, 70, 255);
+    const SDL_FRect selected_box = {
+        .x = 0.0f,
+        .y = (start_y - camera_y) + (buffer->cursor_idx_y * FONT_size) - (FONT_size * 0.78f),
+        .w = sno_w,
+        .h = (float)FONT_size,
+    };
+    SDL_RenderFillRect(renderer, &selected_box);
+    SDL_RenderLine(renderer, sno_w, 0.0f, sno_w, (float)win_h);
+    render_sno(renderer , buffer , spritesheet , cdata , sno_w , start_y-camera_y , scale);
 }
 
 static unsigned char * load_font(stbtt_bakedchar *cdata){
@@ -291,10 +356,11 @@ void save_file(const char *File_path , Buffer *buffer){
 }
 
 
-void update_camera(SDL_Window *window , float doc_cursor_y , float doc_cursor_x){
+void update_camera(SDL_Window *window , float doc_cursor_y , float doc_cursor_x , float sno_w){
     int win_w, win_h;
     SDL_GetWindowSize(window, &win_w, &win_h);
     float bottom_margin = (float)win_h - 60.0f;
+    float top_margin = 50.0f;
     if(bottom_margin < top_margin) bottom_margin = top_margin;
     if(doc_cursor_y - camera_y < top_margin){
         camera_y = doc_cursor_y - top_margin;
@@ -305,8 +371,9 @@ void update_camera(SDL_Window *window , float doc_cursor_y , float doc_cursor_x)
     if(camera_y < 0.0f){
         camera_y = 0.0f;
     }
-    float right_margin = (float)win_w - 30.0f;
-    float left_margin = 30.0f;
+    float text_view_w = (float)win_w - sno_w;
+    float left_margin = start_x;
+    float right_margin = text_view_w - 30.0f;
     if(right_margin < left_margin)right_margin = left_margin;
     if(doc_cursor_x - camera_x < left_margin){
         camera_x = doc_cursor_x - left_margin;
@@ -423,14 +490,19 @@ int main(int argc , char **argv)
 
         scc(SDL_SetRenderDrawColor(renderer , 20 , 20 , 20 , 255));
         scc(SDL_RenderClear(renderer));
-        float doc_cursor_y = start_y + (buffer.cursor_idx_y * FONT_size);
+        float sno_w = get_sno_width(&buffer, cdata, 0.85f);
+        float doc_cursor_y = start_y + sno_w + (buffer.cursor_idx_y * FONT_size);
         float doc_cursor_x = start_x + (buffer.cursor_idx_x * cdata[0].xadvance);
-        update_camera(window , doc_cursor_y , doc_cursor_x);
-        renderText(renderer , &buffer , spritesheet , cdata  , start_x-camera_x , start_y-camera_y);
+        update_camera(window , doc_cursor_y , doc_cursor_x , sno_w);
+        renderText(renderer , &buffer , spritesheet , cdata  , start_x + sno_w - camera_x , start_y-camera_y);
+        if(!prompt.prompt_mode){
+            renderCursor(renderer);
+        }
+        render_sno_box(renderer , spritesheet , cdata , window , &buffer);
         if(prompt.prompt_mode){
             render_prompt_box(renderer , window , spritesheet , cdata);
+            renderCursor(renderer);
         }
-        renderCursor(renderer);
         scc(SDL_RenderPresent(renderer));
         Uint64 delay = 1000/60 - (SDL_GetTicks() - start);
         if(delay > 0){
